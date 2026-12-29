@@ -1,61 +1,80 @@
-# AI Operations Lab
+# ai-ops-lab
 
-**Local-first Python workflows for report analysis, knowledge retrieval and IT incident triage.**
+A small Python experiment: can a local model help with repetitive IT operations without losing the original evidence?
 
-An AI-assisted portfolio prototype at the intersection of application support and applied AI. It models common service-desk and operations workflows using entirely synthetic data. It is not a production system and does not access employer systems.
+The idea came from report-processing and troubleshooting workflows. Instead of starting with a chatbot framework, this version starts with ordinary text files, a simple parser, a retrieval index, and an optional local model. Everything in the demo is synthetic.
 
-## Three demos
+## Run it
 
-| Workflow | What it does | Engineering focus |
-|---|---|---|
-| Report Analyzer | Batch-parses text reports and returns per-file findings, line numbers and optional LLM analysis | Python I/O, structured JSON, error handling |
-| Knowledge Assistant | Searches Markdown/text guides using BM25; returns source excerpts and optional model-generated answers with source IDs | Retrieval, chunking, citation validation |
-| IT Ticket Triage | Estimates category and priority, retrieves matching runbooks, and requires human review | Rule-based classification, retrieval, escalation |
-
-## Architecture
-
-```mermaid
-flowchart LR
-    A[CLI input] --> B{Workflow}
-    B --> C[Report parser]
-    B --> D[BM25 document index]
-    B --> E[Ticket classifier]
-    E --> D
-    C --> F[Structured findings]
-    D --> G[Ranked source chunks]
-    F --> H[Optional compatible LLM endpoint]
-    G --> H
-    F --> I[JSON output]
-    G --> I
-    H --> J[Source ID check for retrieval]
-    J --> I
-```
-
-### 1. Run locally, no API key required
-
-Python 3.10+; standard library only. From the repository root:
+Requires Python 3.10+; no Python packages or API key for the baseline.
 
 ```bash
 python demo_data.py
 python -m aiops reports examples/reports
-python -m aiops ask examples/knowledge "What does a 169.254 IP address indicate?"
-python -m aiops triage examples/knowledge "All users report network connectivity issues"
+python -m aiops ask examples/knowledge "Why is my workstation showing a 169.254 address?"
+python -m aiops triage examples/knowledge "All users report networking issues"
 python -m unittest -v test_aiops
+python benchmark.py
 ```
 
-The default modes are deterministic and extractive, not generative AI. Results are JSON so they can be inspected or consumed by another program. Add `--output results.json` to write a report.
+Each command returns structured JSON. Use `--output results.json` to save output.
 
-### 2. Enable a local or hosted LLM
+## What's being tested
 
-The client supports a compatible chat-completions endpoint. The default configuration targets a local Ollama service using `qwen2.5:3b`. Start your model server first and ensure that model is installed. Change these values to match your actual environment.
+| Experiment | Approach |
+| --- | --- |
+| Batch report review | Extract lines with warnings, errors and resolutions across multiple reports. Optionally ask a model to summarize each one. |
+| Runbook search | Overlapping line-based chunks, BM25 ranking, filenames and line ranges. Optional generated answer with source IDs. |
+| IT ticket triage | Rules for category and estimated urgency, then runbook lookup. Human review is always required. |
 
-Linux / macOS:
+The retrieval path is deliberately simple:
+
+```mermaid
+flowchart LR
+    A[Question] --> B[BM25 index]
+    C[Text runbooks] --> B
+    B --> D[Ranked passages]
+    D --> E[Extractive answer]
+    D --> F[Optional LLM]
+    F --> G[Source ID validation]
+```
+
+## One example
+
+A query about DHCP and a 169.254 address returns the synthetic network runbook first. The response includes the source filename, line range and a ranking score, rather than only a generated answer.
+
+```json
+{
+  "mode": "retrieval",
+  "sources": [
+    {"id": "S1", "file": "network.md", "lines": [1, 7]}
+  ],
+  "citation_check": "extractive"
+}
+```
+
+(Abbreviated output.)
+
+## Baseline results
+
+On Dec 29, 2026, the 13 unit tests passed under Python 3.12. A small hand-labelled search benchmark over five synthetic runbooks produced:
+
+| Measurement | Result |
+| --- | --- |
+| Correct first result (8 in-domain queries) | 8/8 |
+| Expected document in first 3 results | 8/8 |
+| No results for unrelated questions | 2/2 |
+
+These are sanity checks on deliberately small examples, **not production accuracy claims**. The benchmark includes obvious keyword overlaps and does not measure semantic recall, latency or generated-answer quality.
+
+## Try a model
+
+Start an OpenAI-compatible local model endpoint (e.g. Ollama) with a model installed. The default endpoint and model are configurable.
 
 ```bash
 export AIOPS_BASE_URL=http://127.0.0.1:11434/v1
 export AIOPS_MODEL=qwen2.5:3b
-python -m aiops ask examples/knowledge "How do I handle a password reset?" --llm
-python -m aiops reports examples/reports --llm
+python -m aiops ask examples/knowledge "How should I handle a password reset?" --llm
 ```
 
 PowerShell:
@@ -63,35 +82,25 @@ PowerShell:
 ```powershell
 $env:AIOPS_BASE_URL = "http://127.0.0.1:11434/v1"
 $env:AIOPS_MODEL = "qwen2.5:3b"
-python -m aiops triage examples/knowledge "Workstation is showing a 169.254 address" --llm
+python -m aiops triage examples/knowledge "Workstation has a 169.254 address" --llm
 ```
 
-Set `AIOPS_API_KEY` only if your chosen endpoint requires authentication. Never put real keys or employer data in this repository. **With `--llm`, source text is sent to the configured endpoint**; use synthetic inputs or data you are authorized to disclose.
+Set `AIOPS_API_KEY` only if the configured service needs one. The optional model path sends retrieved text to that service, so use synthetic or authorized data only. The current automated tests mock model responses; live inference and answer-quality evaluation are next steps.
 
-## Design decisions
+## What I would test next
 
-- **Inspectable ranking:** BM25 over overlapping, line-addressable chunks. No embedding service is needed. This is a lexical retrieval baseline, not a vector database.
-- **Source traceability:** passages include filename and line range. Model-generated retrieval answers must contain existing source IDs; this checks reference IDs, not factual entailment.
-- **No evidence means no answer:** zero lexical matches return an explicit insufficient-evidence result without an LLM request.
-- **Restraint:** no autonomous remediation, database writes, password resets, or remote actions.
-- **Explicit failure:** malformed model responses and invalid citations produce errors rather than silently inventing answers.
-- **Testable baseline:** deterministic workflows and model integration behavior are covered using mocked completions.
+- Paraphrased questions that don't share keywords with the right runbook.
+- BM25 versus a local embedding index using the same labelled questions.
+- Whether each generated claim is actually supported by its cited passage.
+- Latency and memory use on a local GPU.
 
-## Layout
+The present citation check only checks that supplied source IDs exist. It doesn't prove entailment. The triage rules aren't a replacement for a real organization's escalation policy.
 
-```text
-aiops.py             CLI, BM25 index, model client, workflows
-demo_data.py         Creates synthetic reports and runbooks
-test_aiops.py        Automated regression tests
-examples/            Generated by demo_data.py
-```
+## Files
 
-## Validation and limitations
+`aiops.py` — CLI, retrieval index, model client and workflows  
+`demo_data.py` — reproducible synthetic input files  
+`test_aiops.py` — regression tests  
+`benchmark.py` — small labelled retrieval evaluation
 
-The 13 unit tests pass locally on Python 3.12. The optional LLM path is exercised using mocked responses; real model quality, security and latency still need live evaluation. The incident priorities are suggested heuristics, not a substitute for company escalation rules. Input size limits are deliberately conservative. Retrieval is lexical and may miss paraphrases; valid source IDs do not prove that every claim is supported.
-
-Next steps: add a small manually labelled retrieval benchmark, compare BM25 with semantic embeddings, measure citation entailment, add a web interface and evaluate a local model with synthetic tasks.
-
-## Development note
-
-This prototype was prepared with AI-assisted development. It is intended for hands-on code review, experiments and extension; it does not represent shipped commercial software or claimed professional AI engineering experience.
+Experimental prototype, prepared with AI-assisted development. No employer records or systems are included.
