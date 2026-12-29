@@ -57,7 +57,7 @@ A query about DHCP and a 169.254 address returns the synthetic network runbook f
 
 ## Baseline results
 
-On Dec 29, 2026, the 13 unit tests passed under Python 3.12. A small hand-labelled search benchmark over five synthetic runbooks produced:
+On Dec 29, 2026, the 16 unit tests passed under Python 3.12. A small hand-labelled search benchmark over five synthetic runbooks produced:
 
 | Measurement | Result |
 | --- | --- |
@@ -94,7 +94,7 @@ Set `AIOPS_API_KEY` only if the configured service needs one. The optional model
 - Whether each generated claim is actually supported by its cited passage.
 - Latency and memory use on a local GPU.
 
-The present citation check only checks that supplied source IDs exist. It doesn't prove entailment. The triage rules aren't a replacement for a real organization's escalation policy.
+Retrieval and report analysis use separate, task-specific prompts. The former expects exact source IDs or explicit abstention; the latter uses report line references. The retrieval citation check validates ID membership, not whether a claim is entailed by the cited text. The triage rules aren't a replacement for a real organization's escalation policy.
 
 ## Files
 

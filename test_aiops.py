@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,6 +41,20 @@ class LabTests(unittest.TestCase):
         model.complete.return_value = "A claim without citations."
         with self.assertRaises(ModelError):
             grounded("password reset", KB, model)
+    def test_reject_nonexistent_id_with_leading_zero(self):
+        model = Mock()
+        model.complete.return_value = "Evidence [S01]"
+        with self.assertRaises(ModelError):
+            grounded("password reset", KB, model)
+    def test_model_abstention(self):
+        model = Mock()
+        model.complete.return_value = "Insufficient evidence in supplied passages."
+        result = grounded("password reset", KB, model)
+        self.assertEqual(result["citation_check"], "abstained")
+    def test_no_match_skips_model(self):
+        model = Mock()
+        grounded("zebra astrophysics", KB, model)
+        model.complete.assert_not_called()
     def test_reports(self):
         result = analyze_reports(REPORTS)
         self.assertEqual(len(result), 2)
@@ -51,6 +66,12 @@ class LabTests(unittest.TestCase):
         results = analyze_reports(REPORTS, model)
         self.assertEqual(model.complete.call_count, 2)
         self.assertIn("analysis", results[0])
+        system, payload = model.complete.call_args_list[0].args
+        self.assertIn("[L4]", system)
+        self.assertNotIn("[S1]", system)
+        parsed = json.loads(payload)
+        self.assertEqual(parsed["included_lines"], len(parsed["excerpt"]))
+        self.assertEqual(parsed["excerpt"][0]["line"], 1)
     def test_security_escalation(self):
         result = triage("User reports malware and a lost password", KB)
         self.assertEqual(result["category"], "security")
